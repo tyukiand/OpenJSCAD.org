@@ -14,11 +14,8 @@ const io = (state, i18n) => {
 
   return html`
   <span id='io'>
-      <input type="file" value="${i18n`load project`}" id="fileLoader" multiple webkitdirectory mozdirectory msdirectory odirectory directory  />
-      <label for="fileLoader"> ${i18n`load project`}> </label>
-
-      <label for="toggleAutoReload">${i18n`auto reload`}</label>
-        <input type="checkbox" id="toggleAutoReload" checked=${state.design.autoReload}/>
+      <input type="file" value="${i18n`load project`}" id="fileLoader" multiple webkitdirectory mozdirectory msdirectory odirectory directory style="display:none" />
+      <input type="checkbox" id="toggleAutoReload" checked=${true} style="display:none" />
       <span id='exports' style='visibility:${exportAvailable ? 'visible' : 'hidden'}'>
         <select id='exportFormats'>
         ${formatsList}

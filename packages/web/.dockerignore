@@ -1,0 +1,41 @@
+# Ignore node_modules - we'll install fresh in the container
+node_modules/
+
+# Ignore git files
+.git/
+.gitignore
+
+# Ignore IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Ignore OS files
+.DS_Store
+Thumbs.db
+
+# Ignore build artifacts that will be regenerated
+dist/
+*.log
+npm-debug.log*
+
+# Ignore docker-related files (we're already building the image)
+Dockerfile
+.dockerignore
+docker-compose.yml
+
+# Ignore documentation that's not needed in the container
+*.md
+!README.md
+
+# Ignore test files
+*.test.js
+test/
+tests/
+
+# Ignore CI/CD files
+.github/
+.gitlab-ci.yml
+.travis.yml

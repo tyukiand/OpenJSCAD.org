@@ -10,28 +10,54 @@ const makeLocalFsSideEffect = async (params) => {
 
   let webSocket = null
   let lastCheck = 0
+  let reloadScheduled = false
 
   const sendWs = (m) => webSocket.send(JSON.stringify(m))
 
   const startWebSocket = () => {
+    console.log('[LocalFS] Attempting to connect to WebSocket:', localFsOptions.livereloadUrl)
     webSocket = new WebSocket(localFsOptions.livereloadUrl)
 
     webSocket.onopen = function (event) {
+      console.log('[LocalFS] WebSocket connected successfully')
       sendWs({ command: 'hello', protocols: ['http://livereload.com/protocols/official-6', 'http://livereload.com/protocols/official-7'], ver: '2.0.8', ext: 'Chrome', extver: '2.1.0' })
     }
 
     webSocket.onmessage = function (event) {
-      const data = JSON.parse(event.data)
-      if (data.command === 'hello') sendWs({ command: 'info', plugins: { less: { disable: false, version: '1.0' } }, url: document.location })
-      if (data.command === 'reload') lastCheck = 0
+      try {
+        const data = JSON.parse(event.data)
+        console.log('[LocalFS] WebSocket message received:', data.command)
+        if (data.command === 'hello') sendWs({ command: 'info', plugins: { less: { disable: false, version: '1.0' } }, url: document.location })
+        if (data.command === 'reload') {
+          console.log('[LocalFS] Reload command received - triggering design reload')
+          if (!reloadScheduled) {
+            reloadScheduled = true
+            setTimeout(() => {
+              console.log('[LocalFS] Emitting reload event to trigger HTTP refetch')
+              commandResponses.callback({ type: 'reload', id: 'websocket-reload' })
+              reloadScheduled = false
+            }, 300)
+          }
+        }
+      } catch (err) {
+        console.error('WebSocket JSON parse error:', err, 'Raw data:', event.data)
+      }
     }
 
     webSocket.onerror = function (event) {
-      console.warn('websocket error', event)
+      console.error('[LocalFS] WebSocket error:', event)
     }
 
     webSocket.onclose = function (event) {
+      console.log('[LocalFS] WebSocket closed, attempting to reconnect in 1 second')
       webSocket = null
+      // Auto-reconnect after a delay
+      setTimeout(() => {
+        if (!webSocket) {
+          console.log('[LocalFS] Reconnecting WebSocket')
+          startWebSocket()
+        }
+      }, 1000)
     }
   }
 
@@ -68,14 +94,22 @@ const makeLocalFsSideEffect = async (params) => {
       }
 
       const watch = () => {
-        // if rawData is undefined, it means we cannot watch the target data
-        if (rawData === undefined) {
-          return
-        }
-
         const { enabled } = options
         if (enabled) {
-          if (!webSocket) startWebSocket()
+          // Always start WebSocket for live reload, even for HTTP-loaded files
+          if (!webSocket) {
+            console.log('[LocalFS] Starting WebSocket for auto-reload')
+            startWebSocket()
+          }
+
+          // if rawData is undefined, it means files were loaded via HTTP
+          // In this case, we rely on the server WebSocket to trigger reloads
+          if (rawData === undefined) {
+            console.log('[LocalFS] Files loaded via HTTP, relying on server WebSocket for reload notifications')
+            return
+          }
+
+          // For local file picker files, set up polling watcher
 
           watcher = setInterval(() => {
             const startMs = Date.now()
@@ -123,6 +157,10 @@ const makeLocalFsSideEffect = async (params) => {
   }
 
   const source = () => commandResponses.stream.multicast()
+
+  // Auto-start WebSocket connection for live reload
+  console.log('[LocalFS] Auto-starting WebSocket connection on initialization')
+  startWebSocket()
 
   return { source, sink }
 }

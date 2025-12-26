@@ -11,6 +11,8 @@ const reducers = require('./reducers')
 const jsonCompare = (first, second) => JSON.stringify(first) === JSON.stringify(second)
 
 const actions = ({ sources }) => {
+  let reloadCounter = 0
+  
   const initialize$ = most.just({})
     .thru(withLatestFrom(reducers.initialize, sources.state))
     .map((data) => ({ type: 'initializeDesign', state: data, sink: 'state' }))
@@ -37,6 +39,23 @@ const actions = ({ sources }) => {
     .multicast()
 
   const requestLoadDesignContent$ = most.mergeArray([
+    // Auto-load from server on startup
+    most.just({ sink: 'http', urls: ['http://localhost:8081/io/index.js'], origin: window.location.href, path: '/io/index.js', proxy: false })
+      .delay(500), // Wait for JSCAD to initialize
+
+    // Reload from server when localFs emits reload event
+    sources.fs
+      .filter(response => response.type === 'reload')
+      .tap(() => console.log('[Design] Reload triggered, fetching updated files from server'))
+      .map(() => ({ 
+        sink: 'http', 
+        urls: ['http://localhost:8081/io/index.js'], 
+        origin: window.location.href, 
+        path: '/io/index.js', 
+        proxy: false,
+        reloadId: ++reloadCounter // Make each reload unique to bypass skipRepeats
+      })),
+
     // load files from drag & drop (file or folder)
     sources.drops
       .filter((d) => d.type === 'fileOrFolder')

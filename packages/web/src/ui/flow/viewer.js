@@ -12,7 +12,7 @@ const reducers = {
         autoZoom: false
       },
       grid: {
-        show: false,
+        show: true,
         color: [1, 1, 1, 0.1]
       },
       axes: {

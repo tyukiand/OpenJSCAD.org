@@ -1,7 +1,6 @@
 const html = require('nanohtml')
 
 const help = (state, i18n) => {
-  const exampleUl = require('./examples')(state, i18n)
   return html`
     <section id='help' class="popup-menu" style='visibility:${state.activeTool === 'help' ? 'visible' : 'hidden'};' >
       <div>
@@ -20,10 +19,6 @@ const help = (state, i18n) => {
             <li><a class="navlink external-link" href="discord.html" target="_blank">${i18n`Discord Community`}</a></li>
             <li><a class="navlink external-link" href="announcements.html" rel="publisher" target="_blank">${i18n`Announcements`}</a></li>
         </ul>
-      </div>
-      <div>
-        <h3>${i18n`Examples`}:</h3>
-        ${exampleUl}
       </div>
     </section>
   `
