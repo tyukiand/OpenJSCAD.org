@@ -1,3 +1,13 @@
+# Usage
+
+```
+./bin/jscad-ui path/to/project/containing/index.js
+```
+
+-----
+
+_(original README.md)_
+
 # @jscad/web: JSCAD Web UI
 
 This is the Web based UI for JSCAD, either to host yourself, or use directly at https://openjscad.xyz/.

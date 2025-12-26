@@ -1,3 +1,14 @@
+# Modification of JSCAD: local viewer only
+
+  * Changes only in `./packages/web` (see `README.md` there)
+  * No `npm` on local machine (all `npm` worms are now installed into a isolated `docker` container)
+  * Deleted text editor
+  * Deleted examples
+  * Deleted local file picker
+  * Added `Express.js` server for auto-reloading
+
+-----
+
 # JSCAD (previously known as OpenJSCAD)
 
 >*JSCAD* is a set of modular, browser and command line tools for creating parametric 2D and 3D designs with JavaScript code.
