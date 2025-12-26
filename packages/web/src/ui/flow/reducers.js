@@ -74,7 +74,6 @@ const reducers = {
     // we reset only the given fields: mostly all except design specific things
     const fieldsToReset = [
       'name', 'path', 'mainPath', 'origin', 'filesAndFolders',
-      'parameterDefinitions', 'parameterValues', 'parameterDefaults',
       'lookup', 'lookupCounts', 'debug', 'solids'
     ]
     const design = Object.assign({},
@@ -100,6 +99,12 @@ const reducers = {
     const designName = getDesignName(fakeFs, rootPath)
     const designPath = path.dirname(rootPath)
 
+    // Keep existing parameter UI during hot reloads of auxiliary files (e.g. imported geometry),
+    // but clear parameters when switching to a different design/entrypoint.
+    const isDifferentEntrypoint = state.design.mainPath && state.design.mainPath !== mainPath
+    const isDifferentDesignPath = state.design.path && state.design.path !== designPath
+    const shouldResetParameters = isDifferentEntrypoint || isDifferentDesignPath
+
     let design = state.design
     // to track computation time
     const debug = Object.assign({ }, state.design.debug, { startTime: new Date() })
@@ -111,6 +116,10 @@ const reducers = {
       filesAndFolders,
       debug
     })
+
+    if (shouldResetParameters) {
+      design = Object.assign({}, design, { parameterDefinitions: [], parameterValues: {}, parameterDefaults: {} })
+    }
 
     const appTitle = `jscad v ${packageMetadata.version}: ${state.design.name}`
 
