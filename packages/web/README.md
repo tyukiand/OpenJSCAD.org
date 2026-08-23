@@ -1,8 +1,10 @@
 # Usage
 
 ```
-./bin/jscad-ui path/to/project/containing/index.js
+../../scripts/jscad view path/to/project    # from the repo root: ./scripts/jscad view <dir>
 ```
+
+See the root `README.md` for `install` / `new` / `view` and `docker/README.md` for architecture.
 
 -----
 

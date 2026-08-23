@@ -1,11 +1,22 @@
 # Modification of JSCAD: local viewer only
 
-  * Changes only in `./packages/web` (see `README.md` there)
-  * No `npm` on local machine (all `npm` worms are now installed into a isolated `docker` container)
-  * Deleted text editor
-  * Deleted examples
-  * Deleted local file picker
-  * Added `Express.js` server for auto-reloading
+Fork intended as a VSCode companion: edit designs locally, view them in a
+live-reloading 3D viewer. No `npm` on the local machine — everything runs in an
+isolated Docker container (host needs only `docker`; macOS/Linux).
+
+```sh
+./scripts/jscad install        # one-time: build the Docker image (--rebuild to force)
+./scripts/jscad new my-part    # scaffold a TypeScript project (--js for plain JS)
+./scripts/jscad view my-part   # start the viewer at http://localhost:8081
+```
+
+Then open http://localhost:8081 and edit `my-part/src/index.ts` (or `index.js`) —
+the 3D view reloads on save. TypeScript is bundled inside the container (esbuild);
+editor IntelliSense comes from a `node_modules/@jscad/modeling` symlink into this
+repo, so no local npm install is needed. Details: `packages/web/docker/README.md`.
+
+Changes vs upstream: all in `./packages/web` plus `./scripts/jscad`
+(Express+WebSocket live-reload server, Dockerization, examples/file picker removed).
 
 -----
 
