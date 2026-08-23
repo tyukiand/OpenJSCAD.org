@@ -88,9 +88,12 @@ build_image() {
 }
 
 cleanup_existing_container() {
+    if docker ps --format '{{.Names}}' | grep -q "^${CONTAINER}$"; then
+        error "A JSCAD viewer is already running (container ${CONTAINER}). Stop it first (Ctrl+C in its terminal, or: docker stop ${CONTAINER})."
+    fi
     if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER}$"; then
-        info "Removing existing container ${CONTAINER}..."
-        docker rm -f "$CONTAINER" &> /dev/null || true
+        info "Removing stale stopped container ${CONTAINER}..."
+        docker rm "$CONTAINER" &> /dev/null || true
     fi
 }
 
@@ -217,8 +220,8 @@ EOF
 {
   "compilerOptions": {
     "target": "ES2019",
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
     "esModuleInterop": true,

@@ -87,8 +87,14 @@ if (WATCH_DIR && fs.existsSync(WATCH_DIR)) {
       let results = []
       const list = fs.readdirSync(dir)
       list.forEach(file => {
+        if (file === 'node_modules') return
         const filePath = path.join(dir, file)
-        const stat = fs.statSync(filePath)
+        let stat
+        try {
+          stat = fs.statSync(filePath)
+        } catch (err) {
+          return // broken symlink or vanished file — skip
+        }
         const relativePath = path.relative(baseDir, filePath)
         if (stat.isDirectory()) {
           results = results.concat(readDirRecursive(filePath, baseDir))
@@ -129,25 +135,58 @@ function notifyClients(filePath) {
 
 // Watch for file changes if WATCH_DIR exists
 if (WATCH_DIR && fs.existsSync(WATCH_DIR)) {
-  console.log(`[Watcher] Watching directory: ${WATCH_DIR}`)
-  
-  // Watch using fs.watch (non-recursive for Alpine Linux compatibility)
-  // We'll watch the top-level directory only
+  console.log(`[Watcher] Watching directory: ${WATCH_DIR} (top level only)`)
+
+  // Two complementary watchers over the top-level entries of WATCH_DIR:
+  //  - fs.watch (inotify): instant, but blind to host-side edits arriving
+  //    through macOS Docker volume mounts
+  //  - mtime polling: catches those host-side edits (~1s latency)
+  // A shared signature map dedupes them so one change causes one reload.
+  const sigOf = (fullPath) => {
+    try {
+      const stat = fs.statSync(fullPath)
+      return `${stat.mtimeMs}:${stat.size}`
+    } catch (err) {
+      return null // deleted or broken symlink
+    }
+  }
+  const seen = new Map()
+  const listTopLevel = () => {
+    try {
+      return fs.readdirSync(WATCH_DIR).filter((name) => name !== 'node_modules')
+    } catch (err) {
+      return []
+    }
+  }
+  listTopLevel().forEach((name) => seen.set(name, sigOf(path.join(WATCH_DIR, name))))
+
+  const markAndNotify = (name) => {
+    const fullPath = path.join(WATCH_DIR, name)
+    seen.set(name, sigOf(fullPath))
+    notifyClients(fullPath)
+  }
+
   try {
     const watcher = fs.watch(WATCH_DIR, (eventType, filename) => {
-      if (filename) {
-        const fullPath = path.join(WATCH_DIR, filename)
-        notifyClients(fullPath)
+      if (filename && filename !== 'node_modules') {
+        markAndNotify(filename)
       }
     })
-    
+
     watcher.on('error', (error) => {
       console.error(`[Watcher] Error: ${error.message}`)
     })
-    
   } catch (err) {
     console.error(`[Watcher] Failed to watch ${WATCH_DIR}: ${err.message}`)
   }
+
+  setInterval(() => {
+    listTopLevel().forEach((name) => {
+      const sig = sigOf(path.join(WATCH_DIR, name))
+      if (seen.has(name) && seen.get(name) === sig) return
+      markAndNotify(name)
+    })
+  }, 1000)
 } else {
   if (WATCH_DIR) {
     console.log(`[Watcher] Directory ${WATCH_DIR} not found, file watching disabled`)

@@ -32,9 +32,10 @@ baked into the built web app via `data/localFsOptions.json` and
 - serves the mounted project under `/io/*` with no-cache headers
 - `GET /api/io/files` — recursive file listing of the project
 - LiveReload-protocol WebSocket at `ws://localhost:8081/livereload`
-- watches `/io` with a **non-recursive** `fs.watch` (Alpine-compatible): any
-  top-level write — e.g. esbuild emitting `index.js`, or saving a top-level
-  `index.js` directly — pushes `{command: 'reload'}` to all clients
+- watches the **top level** of `/io` with two deduped mechanisms — `fs.watch`
+  (inotify, instant, but blind to host-side edits coming through macOS Docker
+  volume mounts) plus a ~1s mtime poll that catches exactly those — and pushes
+  `{command: 'reload'}` to all clients on any change
 
 ## The reload chain
 
@@ -43,5 +44,6 @@ server's top-level watcher fires → reload over `/livereload` → browser
 refetches `http://localhost:8081/io/index.js` and re-renders.
 
 Note: for plain-JS projects only **top-level** file edits trigger a reload
-(the watcher is non-recursive). TypeScript projects don't suffer from this,
-since esbuild's own watcher is recursive and its output lands at the top level.
+(both watch mechanisms cover just the top level of `/io`). TypeScript projects
+don't suffer from this, since esbuild's own watcher is recursive and its output
+lands at the top level.
