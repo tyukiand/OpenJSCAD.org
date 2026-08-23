@@ -6,6 +6,7 @@ require('codemirror/addon/hint/javascript-hint')
 
 const editorOptions = {
   mode: 'javascript',
+  theme: 'jscad-dark',
   indentUnit: 2,
   smartIndent: false,
   indentWithTabs: false,
@@ -36,7 +37,7 @@ const createWrapper = (state, callbackToStream) => {
     <section class='popup-menu' id='editor' key='editor' style='visibility:${state.activeTool === 'editor' ? 'visible' : 'hidden'}'>
     <textarea>
     </textarea>
-    <p style='position:absolute;top:0rem;right:1rem;color:gray;user-select:none'>
+    <p style='position:absolute;top:0rem;right:1rem;color:#9aa0a6;user-select:none'>
       Press 'shift + enter' to render!
     </p>
     </section>
@@ -54,12 +55,14 @@ const createWrapper = (state, callbackToStream) => {
       }
     })
 
-    // inject style sheet for the editor
+    // inject style sheets for the editor (base + dark theme)
     const head = document.getElementsByTagName('HEAD')[0]
-    const link = document.createElement('LINK')
-    link.rel = 'stylesheet'
-    link.href = './css/codemirror.css'
-    head.appendChild(link)
+    ;['./css/codemirror.css', './css/codemirror-dark.css'].forEach((href) => {
+      const link = document.createElement('LINK')
+      link.rel = 'stylesheet'
+      link.href = href
+      head.appendChild(link)
+    })
   }
   return wrapper
 }
