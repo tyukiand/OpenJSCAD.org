@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+
+# JSCAD - local viewer entry point
+#
+# Runs the JSCAD web interface in a Docker container, keeping all npm
+# dependencies isolated from the local machine (host needs only Docker).
+#
+# Commands:
+#   jscad install [--rebuild]   build the Docker image (one-time setup)
+#   jscad new <dir> [--js]      scaffold a new TypeScript (or JS) design project
+#   jscad view <dir>            start the live-reloading 3D viewer on a project
+#
+# macOS and Linux only.
+
+set -euo pipefail
+
+# Color codes
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+NC='\033[0m' # No Color
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(dirname "$SCRIPT_DIR")"
+WEB_DIR="$REPO_DIR/packages/web"
+PACKAGES_DIR="$REPO_DIR/packages"
+IMAGE="jscad-ui:latest"
+CONTAINER="jscad-ui-dev"
+PORT=8081
+
+# All log helpers print to stderr so functions can return values on stdout.
+info()    { echo -e "${BLUE}ℹ${NC} $1" >&2; }
+success() { echo -e "${GREEN}✓${NC} $1" >&2; }
+warning() { echo -e "${YELLOW}⚠${NC} $1" >&2; }
+error()   { echo -e "${RED}Error: $1${NC}" >&2; exit 1; }
+
+usage() {
+    echo -e "${CYAN}JSCAD - local Docker-isolated 3D viewer${NC}"
+    echo -e ""
+    echo -e "${YELLOW}Usage:${NC}"
+    echo -e "    $0 install [--rebuild]    Build the Docker image (one-time setup; --rebuild forces)"
+    echo -e "    $0 new <dir> [--js]       Scaffold a new TypeScript design project (--js for plain JS)"
+    echo -e "    $0 view <dir> [--rebuild] Start the live 3D viewer on http://localhost:${PORT}"
+    echo -e ""
+    echo -e "${YELLOW}Typical session:${NC}"
+    echo -e "    $0 install"
+    echo -e "    $0 new my-part"
+    echo -e "    $0 view my-part          # then open http://localhost:${PORT} and edit my-part/src/index.ts"
+    echo -e ""
+    echo -e "${YELLOW}Notes:${NC}"
+    echo -e "    Port ${PORT} is fixed (hardcoded in the built web app)."
+    echo -e "    Host requirements: docker only. TypeScript is compiled inside the container."
+    exit 1
+}
+
+check_docker_cli() {
+    command -v docker &> /dev/null || \
+        error "Docker is not installed. Install Docker Desktop / Rancher Desktop (macOS) or docker engine (Linux)."
+}
+
+check_docker_daemon() {
+    docker info &> /dev/null || \
+        error "Docker daemon is not running. Start Docker (or Rancher Desktop) and retry."
+}
+
+check_port_free() {
+    if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+        exec 3>&- 3<&- || true
+        error "Port ${PORT} is already in use (another 'jscad view'?). The port is fixed: localhost:${PORT} is hardcoded in the built web app."
+    fi
+}
+
+# Build the Docker image if missing; force with build_image true
+build_image() {
+    local force_rebuild="${1:-false}"
+
+    if [ "$force_rebuild" = "true" ] || ! docker image inspect "$IMAGE" &> /dev/null; then
+        info "Building Docker image ${IMAGE}..."
+        # Build from the packages directory context to include sibling packages
+        docker build -f "$WEB_DIR/Dockerfile" -t "$IMAGE" "$PACKAGES_DIR" || \
+            error "Failed to build Docker image"
+        success "Docker image built successfully"
+    else
+        success "Docker image ${IMAGE} already exists (use --rebuild to force a rebuild)"
+    fi
+}
+
+cleanup_existing_container() {
+    if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER}$"; then
+        info "Removing existing container ${CONTAINER}..."
+        docker rm -f "$CONTAINER" &> /dev/null || true
+    fi
+}
+
+# Absolutize a project path; a file argument resolves to its directory.
+# Prints the resolved directory on stdout.
+resolve_project_path() {
+    local input_path="$1"
+
+    if [[ "$input_path" != /* ]]; then
+        input_path="$(cd "$(dirname "$input_path")" && pwd)/$(basename "$input_path")"
+    fi
+
+    if [ ! -e "$input_path" ]; then
+        error "Path does not exist: $input_path"
+    fi
+
+    if [ -f "$input_path" ]; then
+        dirname "$input_path"
+    elif [ -d "$input_path" ]; then
+        echo "$input_path"
+    else
+        error "Path is neither a file nor a directory: $input_path"
+    fi
+}
+
+#
+# jscad install [--rebuild]
+#
+cmd_install() {
+    local force=false
+    for arg in "$@"; do
+        case "$arg" in
+            --rebuild) force=true ;;
+            *) error "Unknown option for install: $arg" ;;
+        esac
+    done
+
+    check_docker_cli
+    check_docker_daemon
+    build_image "$force"
+    info "Next: $0 new my-part && $0 view my-part"
+}
+
+#
+# jscad new <dir> [--js]
+#
+cmd_new() {
+    local dir="" js_mode=false
+    for arg in "$@"; do
+        case "$arg" in
+            --js) js_mode=true ;;
+            -*) error "Unknown option for new: $arg" ;;
+            *) if [ -n "$dir" ]; then error "Multiple directories specified. Provide only one."; fi
+               dir="$arg" ;;
+        esac
+    done
+    [ -n "$dir" ] || error "No project directory specified. Usage: $0 new <dir> [--js]"
+
+    if [ -e "$dir" ]; then
+        [ -d "$dir" ] || error "$dir exists and is not a directory"
+        [ -z "$(ls -A "$dir" 2>/dev/null)" ] || error "$dir already exists and is not empty"
+    fi
+    mkdir -p "$dir"
+    local abs_dir; abs_dir="$(cd "$dir" && pwd)"
+    local name; name="$(basename "$abs_dir")"
+
+    cat > "$abs_dir/package.json" <<EOF
+{
+  "name": "${name}",
+  "version": "0.0.0",
+  "private": true,
+  "main": "index.js"
+}
+EOF
+
+    # @jscad/modeling has zero runtime deps and ships its typings in-source,
+    # so a symlink into this repo gives full IntelliSense without npm.
+    mkdir -p "$abs_dir/node_modules/@jscad"
+    ln -sfn "$REPO_DIR/packages/modeling" "$abs_dir/node_modules/@jscad/modeling"
+
+    if [ "$js_mode" = "true" ]; then
+        cat > "$abs_dir/index.js" <<'EOF'
+const { primitives, booleans, transforms } = require('@jscad/modeling')
+
+const getParameterDefinitions = () => [
+  { name: 'radius', type: 'number', initial: 8, caption: 'Sphere radius:' }
+]
+
+const main = (params) => {
+  const box = primitives.cuboid({ size: [20, 20, 20] })
+  const ball = transforms.translate([0, 0, 8],
+    primitives.sphere({ radius: params.radius, segments: 32 }))
+  return booleans.subtract(box, ball)
+}
+
+module.exports = { main, getParameterDefinitions }
+EOF
+        cat > "$abs_dir/.gitignore" <<'EOF'
+node_modules/
+EOF
+        cat > "$abs_dir/README.md" <<EOF
+# ${name}
+
+Edit \`index.js\`, then run \`${REPO_DIR}/scripts/jscad view .\` from this directory
+and open http://localhost:8081 — the view reloads on save.
+EOF
+    else
+        mkdir -p "$abs_dir/src"
+        cat > "$abs_dir/src/index.ts" <<'EOF'
+import { primitives, booleans, transforms } from '@jscad/modeling'
+
+export const getParameterDefinitions = () => [
+  { name: 'radius', type: 'number', initial: 8, caption: 'Sphere radius:' }
+]
+
+export const main = (params: { radius: number }) => {
+  const box = primitives.cuboid({ size: [20, 20, 20] })
+  const ball = transforms.translate([0, 0, 8],
+    primitives.sphere({ radius: params.radius, segments: 32 }))
+  return booleans.subtract(box, ball)
+}
+EOF
+        cat > "$abs_dir/tsconfig.json" <<'EOF'
+{
+  "compilerOptions": {
+    "target": "ES2019",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "types": []
+  },
+  "include": ["src"]
+}
+EOF
+        cat > "$abs_dir/.gitignore" <<'EOF'
+/index.js
+node_modules/
+EOF
+        cat > "$abs_dir/README.md" <<EOF
+# ${name}
+
+Edit \`src/index.ts\`, then run \`${REPO_DIR}/scripts/jscad view .\` from this directory
+and open http://localhost:8081 — the view reloads on save.
+
+\`index.js\` is generated (bundled inside the viewer container) — do not edit it.
+Type checking happens only in your editor (via the \`node_modules/@jscad/modeling\`
+symlink into the JSCAD repo; re-create it with \`ln -sfn\` if the repo moves).
+EOF
+    fi
+
+    success "Created $([ "$js_mode" = "true" ] && echo JavaScript || echo TypeScript) project: $abs_dir"
+    info "Next: $0 view \"$abs_dir\""
+}
+
+#
+# jscad view <dir> [--rebuild]
+#
+cmd_view() {
+    local force_rebuild=false project_path=""
+    for arg in "$@"; do
+        case "$arg" in
+            --rebuild) force_rebuild=true ;;
+            -*) error "Unknown option for view: $arg" ;;
+            *) if [ -n "$project_path" ]; then error "Multiple project paths specified. Provide only one."; fi
+               project_path="$arg" ;;
+        esac
+    done
+    [ -n "$project_path" ] || error "No project path specified. Usage: $0 view <dir>"
+
+    check_docker_cli
+    check_docker_daemon
+
+    local mount_dir; mount_dir="$(resolve_project_path "$project_path")"
+    if [ -f "$mount_dir/src/index.ts" ]; then
+        if [ -f "$mount_dir/index.js" ]; then
+            warning "Both src/index.ts and index.js exist — TypeScript wins, index.js will be overwritten by the bundler"
+        fi
+        info "TypeScript project: $mount_dir (src/index.ts will be bundled in the container)"
+    elif [ -f "$mount_dir/index.js" ]; then
+        info "JavaScript project: $mount_dir"
+    else
+        error "No index.js or src/index.ts found in $mount_dir. Run '$0 new <dir>' to scaffold a project."
+    fi
+
+    build_image "$force_rebuild"
+    cleanup_existing_container
+    check_port_free
+
+    success "Starting JSCAD viewer — open http://localhost:${PORT}  (Ctrl+C to stop)"
+    docker run \
+        --rm \
+        --init \
+        --name "$CONTAINER" \
+        -p "127.0.0.1:${PORT}:8081" \
+        -v "${mount_dir}:/io" \
+        "$IMAGE"
+
+    info "Viewer stopped"
+}
+
+cmd="${1:-}"
+shift || true
+case "$cmd" in
+    install)          cmd_install "$@" ;;
+    new)              cmd_new "$@" ;;
+    view)             cmd_view "$@" ;;
+    ""|help|--help|-h) usage ;;
+    *)                error "Unknown command: $cmd (try: install, new, view)" ;;
+esac
