@@ -7,7 +7,7 @@ const { merge } = require('../../utils/utils')
 const reducers = {
   initialize: (state) => {
     const themes = {
-      active: 'light',
+      active: 'dark',
       themeSettings: { mainTextColor: '#FFF' }
     }
     return { themes }
@@ -34,7 +34,7 @@ const actions = ({ sources }) => {
       .filter((reply) => reply.key === 'themes' && reply.type === 'read' && reply.data && reply.data.active)
       .map((reply) => reply.data.active)
   ])
-    .startWith('light')
+    .startWith('dark')
     .thru(withLatestFrom(reducers.setTheme, sources.state))
     // .thru(holdUntil(initialize$))
     .map((payload) => Object.assign({}, { type: 'setTheme', sink: 'state' }, { state: payload }))
