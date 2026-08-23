@@ -29,6 +29,9 @@ WORKDIR /app/server
 COPY web/server/package.json ./
 RUN npm install
 
+# esbuild bundles mounted TypeScript projects (src/index.ts -> /io/index.js) at runtime
+RUN npm install -g esbuild@0.19.12
+
 WORKDIR /app
 
 # Copy the entire web package
