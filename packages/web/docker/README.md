@@ -4,7 +4,8 @@ Everything runs in a single container (image `jscad-ui:latest`, built from
 `packages/web/Dockerfile` with build context `packages/`). The host needs only
 Docker; all npm dependencies and the TypeScript toolchain live in the image.
 
-Entry point: `./scripts/jscad` at the repo root (`install` / `new` / `view`).
+Entry point: `./scripts/jscad` at the repo root (`install` / `new` / `view` /
+`stl`).
 
 ## What runs inside the container
 
@@ -47,3 +48,13 @@ Note: for plain-JS projects only **top-level** file edits trigger a reload
 (both watch mechanisms cover just the top level of `/io`). TypeScript projects
 don't suffer from this, since esbuild's own watcher is recursive and its output
 lands at the top level.
+
+## Headless STL export (`jscad stl <dir>`)
+
+`docker/export-stl.sh` runs as a one-shot container (same image, alternate
+entrypoint, no port). It bundles the design (`src/index.ts` or `index.js`)
+with esbuild — aliasing `@jscad/modeling` to the copy under `/jscad-cli`,
+because the project's own `node_modules` symlink dangles inside the container —
+and feeds the bundle to the in-repo JSCAD CLI (`packages/cli`, copied to
+`/jscad-cli` at image build time). Output: `<dir>/out/<name>.stl`, with
+parameters at their `initial` values.

@@ -9,6 +9,7 @@
 #   jscad install [--rebuild]   build the Docker image (one-time setup)
 #   jscad new <dir> [--js]      scaffold a new TypeScript (or JS) design project
 #   jscad view <dir>            start the live-reloading 3D viewer on a project
+#   jscad stl <dir>             render the project to <dir>/out/<name>.stl
 #
 # macOS and Linux only.
 
@@ -43,11 +44,13 @@ usage() {
     echo -e "    $0 install [--rebuild]    One-time setup: build the Docker image, add 'jscad' to your PATH"
     echo -e "    $0 new <dir> [--js]       Scaffold a new TypeScript design project (--js for plain JS)"
     echo -e "    $0 view <dir> [--rebuild] Start the live 3D viewer on http://localhost:${PORT}"
+    echo -e "    $0 stl <dir> [--rebuild]  Render the project to <dir>/out/<name>.stl"
     echo -e ""
     echo -e "${YELLOW}Typical session:${NC}"
     echo -e "    $0 install"
     echo -e "    $0 new my-part"
     echo -e "    $0 view my-part          # then open http://localhost:${PORT} and edit my-part/src/index.ts"
+    echo -e "    $0 stl my-part           # write my-part/out/my-part.stl"
     echo -e ""
     echo -e "${YELLOW}Notes:${NC}"
     echo -e "    Port ${PORT} is fixed (hardcoded in the built web app)."
@@ -239,12 +242,15 @@ module.exports = { main, getParameterDefinitions }
 EOF
         cat > "$abs_dir/.gitignore" <<'EOF'
 node_modules/
+/out/
 EOF
         cat > "$abs_dir/README.md" <<EOF
 # ${name}
 
 Edit \`index.js\`, then run \`jscad view .\` from this directory
 and open http://localhost:8081 — the view reloads on save.
+
+\`jscad stl .\` renders the model to \`out/${name}.stl\`.
 EOF
     else
         mkdir -p "$abs_dir/src"
@@ -279,6 +285,7 @@ EOF
         cat > "$abs_dir/.gitignore" <<'EOF'
 /index.js
 node_modules/
+/out/
 EOF
         cat > "$abs_dir/README.md" <<EOF
 # ${name}
@@ -286,11 +293,105 @@ EOF
 Edit \`src/index.ts\`, then run \`jscad view .\` from this directory
 and open http://localhost:8081 — the view reloads on save.
 
+\`jscad stl .\` renders the model to \`out/${name}.stl\`.
+
 \`index.js\` is generated (bundled inside the viewer container) — do not edit it.
 Type checking happens only in your editor (via the \`node_modules/@jscad/modeling\`
 symlink into the JSCAD repo; re-create it with \`ln -sfn\` if the repo moves).
 EOF
     fi
+
+    # Orientation files for Claude agents working inside the new project:
+    # a CLAUDE.md pointing at the project-local 'jscad' skill, and the skill
+    # itself explaining how to drive the jscad executable (view / stl).
+    local entry_file="src/index.ts"
+    local gen_note=""
+    if [ "$js_mode" = "true" ]; then
+        entry_file="index.js"
+    else
+        gen_note=$'\n`index.js` at the project root is generated from `src/index.ts` by the bundler — never edit it.'
+    fi
+
+    cat > "$abs_dir/CLAUDE.md" <<EOF
+# ${name}
+
+This is an OpenJSCAD (JSCAD) project: a parametric 3D model defined in code,
+previewed live in a browser, and exported as an STL file (e.g. for 3D
+printing). The design source is \`${entry_file}\`.${gen_note}
+
+Interoperate with the project through the \`jscad\` executable (provided by
+the OpenJSCAD.org repo; \`scripts/jscad install\` puts it on PATH). The
+project-local \`jscad\` skill (\`.claude/skills/jscad/SKILL.md\`) explains how
+to start the live viewer and how to generate the STL file — follow it
+whenever you want to preview or export the model.
+
+Quick reference:
+
+- \`jscad view .\` — live 3D viewer at http://localhost:8081 (blocking; run it in the background)
+- \`jscad stl .\` — render the model to \`out/${name}.stl\`
+- \`out/\` contains generated exports — never edit it by hand.
+EOF
+
+    mkdir -p "$abs_dir/.claude/skills/jscad"
+    cat > "$abs_dir/.claude/skills/jscad/SKILL.md" <<EOF
+---
+name: jscad
+description: Preview this JSCAD design in the live 3D viewer and export it as an STL file via the jscad executable. Use when asked to view, render, or export the model, or to produce the final STL.
+---
+
+# Working with this JSCAD project
+
+The design lives in \`${entry_file}\`. It exports \`main\` (returns the
+geometry) and optionally \`getParameterDefinitions\` (parameters shown as
+controls in the viewer).${gen_note}
+
+All commands below use the \`jscad\` executable, which must be on PATH
+(installed from the OpenJSCAD.org repo via \`scripts/jscad install\`; it
+needs a running Docker daemon — everything executes in a container).
+
+## Preview: live 3D viewer
+
+From the project root:
+
+\`\`\`
+jscad view .
+\`\`\`
+
+This command blocks while the viewer runs, so start it in the background.
+It launches a Docker container (name: \`jscad-ui-dev\`) serving the viewer at
+
+    http://localhost:8081
+
+Tell the user to open that URL in their browser: the design renders there
+automatically, and every save of \`${entry_file}\` re-bundles and reloads
+the view live — no restart needed between edits. You cannot see the
+rendered model yourself (unless you have browser tools); when visual
+feedback is needed, ask the user what they see at that URL.
+
+Notes:
+- Port 8081 is fixed; only one viewer can run at a time.
+- Stop it with Ctrl+C in its terminal, or: \`docker stop jscad-ui-dev\`
+
+## Export the final STL
+
+Programmatic export (preferred — works headlessly, no browser involved):
+
+\`\`\`
+jscad stl .
+\`\`\`
+
+This renders the design and writes the result to a fixed location:
+
+    out/${name}.stl
+
+Parameters take the \`initial\` values from \`getParameterDefinitions\`; to
+export with different values, change those initials first. Re-running the
+command overwrites the file.
+
+Manual alternative: with the viewer open, the user can also export from
+the web UI (choose the STL format and click the export button); that file
+lands in the browser's downloads folder instead of \`out/\`.
+EOF
 
     success "Created $([ "$js_mode" = "true" ] && echo JavaScript || echo TypeScript) project: $abs_dir"
     info "Next: $0 view \"$abs_dir\""
@@ -342,12 +443,60 @@ cmd_view() {
     info "Viewer stopped"
 }
 
+#
+# jscad stl <dir> [--rebuild]
+#
+# Renders the project headlessly (no viewer, no browser) and writes the
+# result to <dir>/out/<name>.stl, overwriting any previous export.
+#
+cmd_stl() {
+    local force_rebuild=false project_path=""
+    for arg in "$@"; do
+        case "$arg" in
+            --rebuild) force_rebuild=true ;;
+            -*) error "Unknown option for stl: $arg" ;;
+            *) if [ -n "$project_path" ]; then error "Multiple project paths specified. Provide only one."; fi
+               project_path="$arg" ;;
+        esac
+    done
+    [ -n "$project_path" ] || error "No project path specified. Usage: $0 stl <dir>"
+
+    check_docker_cli
+    check_docker_daemon
+
+    local mount_dir; mount_dir="$(resolve_project_path "$project_path")"
+    if [ ! -f "$mount_dir/src/index.ts" ] && [ ! -f "$mount_dir/index.js" ]; then
+        error "No index.js or src/index.ts found in $mount_dir. Run '$0 new <dir>' to scaffold a project."
+    fi
+
+    build_image "$force_rebuild"
+
+    # Images built before the stl command existed lack the export script
+    if ! docker run --rm --entrypoint sh "$IMAGE" -c 'test -x /docker/export-stl.sh' &> /dev/null; then
+        error "The Docker image predates 'jscad stl'. Rebuild it: $0 install --rebuild"
+    fi
+
+    local name; name="$(basename "$mount_dir")"
+    info "Rendering $mount_dir -> out/${name}.stl ..."
+    docker run \
+        --rm \
+        --init \
+        --entrypoint /docker/export-stl.sh \
+        -v "${mount_dir}:/io" \
+        "$IMAGE" \
+        "$name" || error "STL export failed"
+
+    [ -f "$mount_dir/out/${name}.stl" ] || error "Export reported success but $mount_dir/out/${name}.stl was not created"
+    success "STL written: $mount_dir/out/${name}.stl"
+}
+
 cmd="${1:-}"
 shift || true
 case "$cmd" in
     install)          cmd_install "$@" ;;
     new)              cmd_new "$@" ;;
     view)             cmd_view "$@" ;;
+    stl)              cmd_stl "$@" ;;
     ""|help|--help|-h) usage ;;
-    *)                error "Unknown command: $cmd (try: install, new, view)" ;;
+    *)                error "Unknown command: $cmd (try: install, new, view, stl)" ;;
 esac

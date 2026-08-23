@@ -40,11 +40,16 @@ COPY web/ ./
 # Build the distribution files
 RUN npm run build
 
+# In-repo JSCAD CLI, used for programmatic STL export (scripts/jscad stl).
+# Its npm dependencies install from the registry but stay inside the image.
+COPY cli/ /jscad-cli/
+RUN cd /jscad-cli && npm install --omit=dev
+
 # Copy docker scripts
 COPY web/docker/ /docker/
 
-# Make the startup script executable
-RUN chmod +x /docker/start.sh
+# Make the docker scripts executable
+RUN chmod +x /docker/start.sh /docker/export-stl.sh
 
 # Create mount point for user projects
 RUN mkdir -p /io

@@ -8,6 +8,7 @@ isolated Docker container (host needs only `docker`; macOS/Linux).
 ./scripts/jscad install   # one-time: build the Docker image + add 'jscad' to your PATH
 jscad new my-part         # scaffold a TypeScript project (--js for plain JS)
 jscad view my-part        # start the viewer at http://localhost:8081
+jscad stl my-part         # headless render to my-part/out/my-part.stl
 ```
 
 (`install` appends the `scripts/` directory to your `~/.zshrc`/`~/.bashrc` if
