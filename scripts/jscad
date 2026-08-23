@@ -40,7 +40,7 @@ usage() {
     echo -e "${CYAN}JSCAD - local Docker-isolated 3D viewer${NC}"
     echo -e ""
     echo -e "${YELLOW}Usage:${NC}"
-    echo -e "    $0 install [--rebuild]    Build the Docker image (one-time setup; --rebuild forces)"
+    echo -e "    $0 install [--rebuild]    One-time setup: build the Docker image, add 'jscad' to your PATH"
     echo -e "    $0 new <dir> [--js]       Scaffold a new TypeScript design project (--js for plain JS)"
     echo -e "    $0 view <dir> [--rebuild] Start the live 3D viewer on http://localhost:${PORT}"
     echo -e ""
@@ -84,6 +84,51 @@ build_image() {
         success "Docker image built successfully"
     else
         success "Docker image ${IMAGE} already exists (use --rebuild to force a rebuild)"
+    fi
+}
+
+# Make 'jscad' resolvable from any shell: add scripts/ to PATH via the
+# shell rc file, unless an installation is already found there.
+ensure_on_path() {
+    local self="$SCRIPT_DIR/jscad"
+    local resolved
+    resolved="$(command -v jscad 2>/dev/null || true)"
+    if [ -n "$resolved" ] && [ "$resolved" -ef "$self" ]; then
+        success "jscad is already on your PATH ($resolved)"
+        return 0
+    fi
+
+    local shell_name rc handled=""
+    shell_name="$(basename "${SHELL:-sh}")"
+    case "$shell_name" in
+        zsh)  set -- "$HOME/.zshrc" ;;
+        bash) set -- "$HOME/.bashrc" ;;
+        *)    set -- "$HOME/.zshrc" "$HOME/.bashrc" ;;
+    esac
+
+    for rc in "$@"; do
+        # for unknown shells, only touch rc files that already exist
+        if [ "$shell_name" != "zsh" ] && [ "$shell_name" != "bash" ] && [ ! -f "$rc" ]; then
+            continue
+        fi
+        if [ -f "$rc" ] && grep -qF "$SCRIPT_DIR" "$rc"; then
+            info "PATH entry already present in $rc"
+            handled="yes"
+            continue
+        fi
+        {
+            printf '\n# jscad local viewer (added by scripts/jscad install)\n'
+            printf 'export PATH="$PATH:%s"\n' "$SCRIPT_DIR"
+        } >> "$rc"
+        success "Added $SCRIPT_DIR to PATH in $rc"
+        handled="yes"
+    done
+
+    if [ -n "$handled" ]; then
+        info "Open a new terminal (or: source your shell rc) — then 'jscad new' / 'jscad view' work from anywhere"
+    else
+        warning "Could not find a shell rc file to update. Add this line to your shell config manually:"
+        warning "    export PATH=\"\$PATH:$SCRIPT_DIR\""
     fi
 }
 
@@ -134,7 +179,8 @@ cmd_install() {
     check_docker_cli
     check_docker_daemon
     build_image "$force"
-    info "Next: $0 new my-part && $0 view my-part"
+    ensure_on_path
+    info "Next: jscad new my-part && jscad view my-part"
 }
 
 #
@@ -197,7 +243,7 @@ EOF
         cat > "$abs_dir/README.md" <<EOF
 # ${name}
 
-Edit \`index.js\`, then run \`${REPO_DIR}/scripts/jscad view .\` from this directory
+Edit \`index.js\`, then run \`jscad view .\` from this directory
 and open http://localhost:8081 — the view reloads on save.
 EOF
     else
@@ -237,7 +283,7 @@ EOF
         cat > "$abs_dir/README.md" <<EOF
 # ${name}
 
-Edit \`src/index.ts\`, then run \`${REPO_DIR}/scripts/jscad view .\` from this directory
+Edit \`src/index.ts\`, then run \`jscad view .\` from this directory
 and open http://localhost:8081 — the view reloads on save.
 
 \`index.js\` is generated (bundled inside the viewer container) — do not edit it.

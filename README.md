@@ -5,10 +5,14 @@ live-reloading 3D viewer. No `npm` on the local machine — everything runs in a
 isolated Docker container (host needs only `docker`; macOS/Linux).
 
 ```sh
-./scripts/jscad install        # one-time: build the Docker image (--rebuild to force)
-./scripts/jscad new my-part    # scaffold a TypeScript project (--js for plain JS)
-./scripts/jscad view my-part   # start the viewer at http://localhost:8081
+./scripts/jscad install   # one-time: build the Docker image + add 'jscad' to your PATH
+jscad new my-part         # scaffold a TypeScript project (--js for plain JS)
+jscad view my-part        # start the viewer at http://localhost:8081
 ```
+
+(`install` appends the `scripts/` directory to your `~/.zshrc`/`~/.bashrc` if
+it's not already there — open a new terminal afterwards. `--rebuild` forces an
+image rebuild.)
 
 Then open http://localhost:8081 and edit `my-part/src/index.ts` (or `index.js`) —
 the 3D view reloads on save. TypeScript is bundled inside the container (esbuild);
